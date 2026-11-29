@@ -9,7 +9,9 @@ import {
 } from "recharts";
 import { chartAxis, chartTooltip } from "./ChartsConfig";
 import { useChartMotion } from "./useChartMotion";
-const subjectData = [
+import ChartFrame from "./ChartFrame";
+
+const previewSubjects = [
     { subject: "DSA", score: 86 },
     { subject: "DBMS", score: 78 },
     { subject: "OS", score: 82 },
@@ -17,13 +19,21 @@ const subjectData = [
     { subject: "Maths", score: 69 },
 ];
 
-const SubjectPerformanceChart = () => {
+const SubjectPerformanceChart = ({ data }) => {
     const chartMotion = useChartMotion();
+    const rows = Array.isArray(data) ? data : previewSubjects;
+
     return (
-        <div className="h-55 w-full">
+        <ChartFrame
+            ariaLabel="Subject performance"
+            filename="subject-performance"
+            empty={rows.length === 0}
+            emptyMessage="No subject performance data yet."
+            heightClass="h-55"
+        >
             <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                    data={subjectData}
+                    data={rows}
                     margin={{
                         top: 8,
                         right: 4,
@@ -56,6 +66,7 @@ const SubjectPerformanceChart = () => {
                     />
                     <Bar
                         dataKey="score"
+                        name="Score"
                         fill="var(--primary)"
                         radius={[4, 4, 0, 0]}
                         barSize={16}
@@ -63,7 +74,7 @@ const SubjectPerformanceChart = () => {
                     />
                 </BarChart>
             </ResponsiveContainer>
-        </div>
+        </ChartFrame>
     );
 };
 

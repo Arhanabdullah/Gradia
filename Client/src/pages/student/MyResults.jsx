@@ -8,6 +8,8 @@ import { isSemesterSheet } from "../../lib/exams";
 import { numberText } from "../../lib/assessment";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { chartAxis, chartTooltip } from "../../components/charts/ChartsConfig";
+import ChartFrame from "../../components/charts/ChartFrame";
+import { useChartMotion } from "../../components/charts/useChartMotion";
 import { Card, Empty, StatCard } from "../../components/ui";
 import DashboardHeader from "../../components/dashboard/DashboardHeader";
 
@@ -18,6 +20,7 @@ const number = (value) => (value === null || value === undefined ? null : Number
 
 const MyResults = () => {
   const { profile } = useAuth();
+  const chartMotion = useChartMotion();
   const [sheets, setSheets] = useState(null); // published sheets for my class; null = still loading
   const [items, setItems] = useState([]); // my result items across those sheets
   const [summaries, setSummaries] = useState([]); // persisted SGPA/CGPA per sheet
@@ -224,19 +227,27 @@ const MyResults = () => {
           <p className="text-xs font-medium text-(--muted-foreground)">
             Score per exam (%)
           </p>
-          <div className="mt-3 h-55 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="2 4" vertical={false} />
-                <XAxis dataKey="exam" {...axis} dy={8} />
-                <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} width={55} />
-                <Tooltip
-                  cursor={{ fill: "color-mix(in srgb, var(--primary) 6%, transparent)" }}
-                  {...chartTooltip}
-                />
-                <Bar dataKey="score" fill="var(--primary)" radius={[6, 6, 0, 0]} barSize={28} />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="mt-3">
+            <ChartFrame
+              ariaLabel="Score per exam"
+              filename="score-per-exam"
+              empty={chartData.length === 0}
+              emptyMessage="No published scores yet."
+              heightClass="h-55"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="2 4" vertical={false} />
+                  <XAxis dataKey="exam" {...axis} dy={8} />
+                  <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} width={55} />
+                  <Tooltip
+                    cursor={{ fill: "color-mix(in srgb, var(--primary) 6%, transparent)" }}
+                    {...chartTooltip}
+                  />
+                  <Bar dataKey="score" fill="var(--primary)" radius={[6, 6, 0, 0]} barSize={28} {...chartMotion} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </Card>
       )}

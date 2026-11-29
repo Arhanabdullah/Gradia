@@ -10,8 +10,9 @@ import {
 
 import { chartAxis, chartTooltip } from "./ChartsConfig";
 import { useChartMotion } from "./useChartMotion";
+import ChartFrame from "./ChartFrame";
 
-const data = [
+const previewData = [
     { month: "Jan", score: 68 },
     { month: "Feb", score: 72 },
     { month: "Mar", score: 70 },
@@ -20,13 +21,21 @@ const data = [
     { month: "Jun", score: 84 },
 ];
 
-const PerformanceChart = () => {
+const PerformanceChart = ({ data }) => {
     const chartMotion = useChartMotion();
+    const rows = Array.isArray(data) ? data : previewData;
+
     return (
-        <div className="h-55 w-full">
+        <ChartFrame
+            ariaLabel="Performance overview"
+            filename="performance-overview"
+            empty={rows.length === 0}
+            emptyMessage="No performance data yet."
+            heightClass="h-55"
+        >
             <ResponsiveContainer width="100%" height="100%">
                 <LineChart
-                    data={data}
+                    data={rows}
                     margin={{
                         top: 8,
                         right: 8,
@@ -61,6 +70,7 @@ const PerformanceChart = () => {
                     <Line
                         type="monotone"
                         dataKey="score"
+                        name="Score"
                         stroke="var(--primary)"
                         strokeWidth={2}
                         dot={false}
@@ -74,7 +84,7 @@ const PerformanceChart = () => {
                     />
                 </LineChart>
             </ResponsiveContainer>
-        </div>
+        </ChartFrame>
     );
 };
 

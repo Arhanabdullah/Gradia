@@ -4,6 +4,8 @@ import { callRpc } from "../../lib/db";
 import { Button, Card, Empty, StatusChip } from "../../components/ui";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { chartAxis, chartTooltip } from "../../components/charts/ChartsConfig";
+import ChartFrame from "../../components/charts/ChartFrame";
+import { useChartMotion } from "../../components/charts/useChartMotion";
 import { resultKindLabel } from "../../lib/exams";
 import DashboardHeader from "../../components/dashboard/DashboardHeader";
 
@@ -11,6 +13,7 @@ import DashboardHeader from "../../components/dashboard/DashboardHeader";
 const axis = { ...chartAxis, tick: { ...chartAxis.tick, fontSize: 11 } };
 
 const PublishSheets = () => {
+  const chartMotion = useChartMotion();
   const [toPublish, setToPublish] = useState([]); // hod_approved or exam_approved, plus legacy principal_signed
   const [history, setHistory] = useState([]);
   const [perf, setPerf] = useState(null); // null = still loading, [] = nothing published
@@ -136,15 +139,23 @@ const PublishSheets = () => {
             <p className="mt-0.5 text-xs text-(--muted-foreground)">Average score (%) by class, all published results</p>
           </div>
           <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={perf} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="2 4" vertical={false} />
-                <XAxis dataKey="label" {...axis} dy={8} />
-                <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} width={55} />
-                <Tooltip cursor={{ fill: "color-mix(in srgb, var(--primary) 6%, transparent)" }} {...chartTooltip} />
-                <Bar dataKey="value" fill="var(--primary)" radius={[6, 6, 0, 0]} barSize={26} />
-              </BarChart>
-            </ResponsiveContainer>
+            <ChartFrame
+              ariaLabel="Institution performance"
+              filename="institution-performance"
+              empty={perf.length === 0}
+              emptyMessage="No published class averages yet."
+              heightClass="h-32"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={perf} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="2 4" vertical={false} />
+                  <XAxis dataKey="label" {...axis} dy={8} />
+                  <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} width={55} />
+                  <Tooltip cursor={{ fill: "color-mix(in srgb, var(--primary) 6%, transparent)" }} {...chartTooltip} />
+                  <Bar dataKey="value" fill="var(--primary)" radius={[6, 6, 0, 0]} barSize={26} {...chartMotion} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </Card>
       ) : (

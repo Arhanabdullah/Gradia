@@ -4,6 +4,8 @@ import { useAuth } from "../../context/AuthContext";
 import { callRpc } from "../../lib/db";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { chartAxis, chartTooltip } from "../../components/charts/ChartsConfig";
+import ChartFrame from "../../components/charts/ChartFrame";
+import { useChartMotion } from "../../components/charts/useChartMotion";
 import { Button, Card, Empty, Field, Select, StatusChip, inputClass } from "../../components/ui";
 import DashboardHeader from "../../components/dashboard/DashboardHeader";
 import ImportButton from "../../components/import/ImportButton";
@@ -86,6 +88,7 @@ async function fetchStudents(classId) {
 
 const MarksEntry = () => {
   const { profile } = useAuth();
+  const chartMotion = useChartMotion();
 
   const [assignments, setAssignments] = useState([]);
   const [classes, setClasses] = useState([]);
@@ -1019,18 +1022,26 @@ const MarksEntry = () => {
                 </p>
               </div>
               <div className="h-48 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={performance.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="2 4" vertical={false} />
-                    <XAxis dataKey="username" {...chartAxis} tick={{ ...chartAxis.tick, fontSize: 12 }} dy={8} />
-                    <YAxis {...chartAxis} tick={{ ...chartAxis.tick, fontSize: 12 }} domain={[0, maxMarks]} width={30} />
-                    <Tooltip
-                      cursor={{ fill: "color-mix(in oklab, var(--primary) 7%, transparent)" }}
-                      {...chartTooltip}
-                    />
-                    <Bar dataKey="marks" fill="var(--primary)" radius={[5, 5, 0, 0]} barSize={18} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <ChartFrame
+                  ariaLabel={`Performance, ${subject?.code ?? "subject"}`}
+                  filename={`performance-${subject?.code ?? "subject"}`}
+                  empty={performance.rows.length === 0}
+                  emptyMessage="No marks entered yet."
+                  heightClass="h-32"
+                >
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={performance.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="2 4" vertical={false} />
+                      <XAxis dataKey="username" {...chartAxis} tick={{ ...chartAxis.tick, fontSize: 12 }} dy={8} />
+                      <YAxis {...chartAxis} tick={{ ...chartAxis.tick, fontSize: 12 }} domain={[0, maxMarks]} width={30} />
+                      <Tooltip
+                        cursor={{ fill: "color-mix(in oklab, var(--primary) 7%, transparent)" }}
+                        {...chartTooltip}
+                      />
+                      <Bar dataKey="marks" fill="var(--primary)" radius={[5, 5, 0, 0]} barSize={18} {...chartMotion} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </ChartFrame>
               </div>
             </Card>
           ) : null}
