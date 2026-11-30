@@ -42,6 +42,7 @@ function templateInstructions(module) {
   ];
   if (module.id === "users") {
     rows.push(["Passwords", "Leave Password blank to generate a temporary password. The import report shows it once."]);
+    rows.push(["Phone number", "Optional for students and teachers only. Leave blank for other roles. Maximum 40 characters."]);
   }
   if (module.id === "marks") {
     rows.push(["Marks", "Marks must be a number between 0 and the subject maximum marks."]);

@@ -1146,6 +1146,26 @@ const userModule = {
       help: "Student, teacher, HOD, principal or admin. Staff is treated as teacher.",
     },
     {
+      key: "phone",
+      label: "Phone number",
+      required: false,
+      aliases: [
+        "phone",
+        "phone number",
+        "phone no",
+        "phone no.",
+        "mobile",
+        "mobile number",
+        "mobile no",
+        "contact number",
+        "contact no",
+        "tel",
+        "telephone",
+      ],
+      example: "9876543210",
+      help: "Optional for students and teachers. Leave blank for other roles. Maximum 40 characters.",
+    },
+    {
       key: "password",
       label: "Password",
       required: false,
@@ -1219,9 +1239,9 @@ const userModule = {
     },
   ],
   exampleRows: [
-    ["Aarav Sharma", "aarav.sharma@example.edu", "aarav.sharma", "student", "", "GRD2026001", "", "Computer Science", "BSc", "BSc Computer Science", "CSE Semester 3, Section A", "", ""],
-    ["Meera Iyer", "meera.iyer@example.edu", "meera.iyer", "teacher", "", "", "TCH2026001", "", "", "", "", "", ""],
-    ["Rohan Das", "rohan.das@example.edu", "rohan.das", "hod", "", "", "", "Computer Science", "BSc", "BSc Computer Science", "", "department", ""],
+    ["Aarav Sharma", "aarav.sharma@example.edu", "aarav.sharma", "student", "9876543210", "", "GRD2026001", "", "Computer Science", "BSc", "BSc Computer Science", "CSE Semester 3, Section A", "", ""],
+    ["Meera Iyer", "meera.iyer@example.edu", "meera.iyer", "teacher", "9876543211", "", "", "TCH2026001", "", "", "", "", "", ""],
+    ["Rohan Das", "rohan.das@example.edu", "rohan.das", "hod", "", "", "", "", "Computer Science", "BSc", "BSc Computer Science", "", "department", ""],
   ],
   async loadContext() {
     return {
@@ -1271,6 +1291,14 @@ const userModule = {
     const password = text(values.password);
     if (password && password.length < 6) {
       roleError(errors, "Password", "must contain at least 6 characters when supplied.");
+    }
+
+    const phone = text(values.phone);
+    if (phone && !["student", "teacher"].includes(role)) {
+      roleError(errors, "Phone number", "is only available for students and teachers.");
+    }
+    if (phone.length > 40) {
+      roleError(errors, "Phone number", "must be 40 characters or fewer.");
     }
 
     let department = null;
@@ -1403,6 +1431,7 @@ const userModule = {
         name,
         username,
         role,
+        phone: role === "student" || role === "teacher" ? phone : "",
         student_id: role === "student" ? text(values.student_id) : "",
         teacher_id: role === "teacher" ? text(values.teacher_id) : "",
         department_id: department?.id ?? "",
@@ -1437,6 +1466,7 @@ const userModule = {
       name: data.name,
       username: data.username,
       role: data.role,
+      phone: data.phone,
       student_id: data.student_id,
       teacher_id: data.teacher_id,
       department_id: data.department_id,
