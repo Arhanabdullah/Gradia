@@ -30,6 +30,24 @@ const EMPTY_BAND = {
   display_order: "1",
 };
 
+const STANDARD_THEORY_CREDITS = 3;
+const STANDARD_LAB_CREDITS = 2;
+
+const STANDARD_BANDS = [
+  { label: "O", min_percent: 90, max_percent: 100, grade_point: 10, is_pass: true },
+  { label: "A+", min_percent: 80, max_percent: 89.99, grade_point: 9, is_pass: true },
+  { label: "A", min_percent: 70, max_percent: 79.99, grade_point: 8, is_pass: true },
+  { label: "B+", min_percent: 60, max_percent: 69.99, grade_point: 7, is_pass: true },
+  { label: "B", min_percent: 50, max_percent: 59.99, grade_point: 6, is_pass: true },
+  { label: "C", min_percent: 40, max_percent: 49.99, grade_point: 5, is_pass: true },
+  { label: "F", min_percent: 0, max_percent: 39.99, grade_point: 0, is_pass: false },
+].map((band, index) => ({ ...band, display_order: index + 1 }));
+
+// "Labour Law" is not a lab, so lab must stand on its own or be a full word.
+const isLabSubject = (row) =>
+  /^LS/i.test(row?.code ?? "") ||
+  /\b(laboratory|lab|practical)\b/i.test(row?.name ?? "");
+
 const numberOrNull = (value) => {
   if (value === "" || value === null || value === undefined) return null;
   const numeric = Number(value);
@@ -66,6 +84,8 @@ const SubjectRow = memo(function SubjectRow({ row, draft, saving, onChange, onSa
       <td className="px-3 py-2">
         <input
           type="number"
+          min="0.1"
+          step="0.5"
           className={`${inputClass} w-28`}
           value={draft.credit_hours ?? ""}
           onChange={(event) => onChange(row.id, "credit_hours", event.target.value)}
@@ -319,6 +339,36 @@ const ResultConfig = () => {
     }
   };
 
+  const restoreStandardBands = async () => {
+    if (!schemeId) {
+      setError("Select a grading scheme first.");
+      return;
+    }
+    setBusy("bands-restore");
+    setError("");
+    setMessage("");
+    try {
+      const bandRows = STANDARD_BANDS.map((band) => ({ ...band, scheme_id: schemeId }));
+      const { error: upsertError } = await supabase
+        .from("grade_bands")
+        .upsert(bandRows, { onConflict: "scheme_id,label" });
+      if (upsertError) throw new Error(upsertError.message);
+      const { error: schemeError } = await supabase
+        .from("grading_schemes")
+        .update({ theory_pass_percent: 40, lab_pass_percent: 45 })
+        .eq("id", schemeId);
+      if (schemeError) throw new Error(schemeError.message);
+      const schemeRows = await loadSchemes();
+      applySchemeConfig(schemeRows, schemeId);
+      await loadBands(schemeId);
+      setMessage("Standard O to F grade bands restored.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const savePromotion = async () => {
     const maxBacklogs = numberOrNull(promotion.max_backlogs);
     const minSgpa = numberOrNull(promotion.min_sgpa);
@@ -483,8 +533,8 @@ const ResultConfig = () => {
       setError("Subject full marks must be greater than zero.");
       return;
     }
-    if (credit !== null && credit < 0) {
-      setError("Credit hours cannot be negative.");
+    if (credit === null || credit <= 0) {
+      setError("Credit hours must be greater than zero.");
       return;
     }
     if (!["theory", "lab", "project"].includes(subjectType)) {
@@ -547,7 +597,7 @@ const ResultConfig = () => {
   );
 
   const subjectsMissingCredits = useMemo(
-    () => subjects.filter((row) => row.credit_hours == null).length,
+    () => subjects.filter((row) => Number(row.credit_hours) <= 0).length,
     [subjects],
   );
 
@@ -555,7 +605,7 @@ const ResultConfig = () => {
     () =>
       subjects.filter((row) => {
         if (bulkType !== "any" && (row.subject_type ?? "theory") !== bulkType) return false;
-        if (bulkScope === "missing" && row.credit_hours != null) return false;
+        if (bulkScope === "missing" && Number(row.credit_hours) > 0) return false;
         return true;
       }),
     [subjects, bulkType, bulkScope],
@@ -563,8 +613,8 @@ const ResultConfig = () => {
 
   const applyBulkCredits = async () => {
     const credit = numberOrNull(bulkCredit);
-    if (credit === null || credit < 0) {
-      setError("Enter a credit value of zero or more.");
+    if (credit === null || credit <= 0) {
+      setError("Enter a credit value greater than zero.");
       return;
     }
     if (bulkMatches.length === 0) {
@@ -577,7 +627,7 @@ const ResultConfig = () => {
     try {
       let query = supabase.from("subjects").update({ credit_hours: credit });
       if (bulkType !== "any") query = query.eq("subject_type", bulkType);
-      if (bulkScope === "missing") query = query.is("credit_hours", null);
+      if (bulkScope === "missing") query = query.or("credit_hours.is.null,credit_hours.lte.0");
       const { error: updateError } = await query;
       if (updateError) throw new Error(updateError.message);
       // Apply the change locally so the 773-row catalogue is not re-downloaded.
@@ -596,6 +646,51 @@ const ResultConfig = () => {
         `Credit hours set for ${bulkMatches.length} subject${bulkMatches.length === 1 ? "" : "s"}.`,
       );
       setBulkCredit("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const applyStandardCredits = async () => {
+    setBusy("standard-credits");
+    setError("");
+    setMessage("");
+    try {
+      const { data, error: rpcError } = await supabase.rpc("apply_standard_subject_credits");
+      if (rpcError) throw new Error(rpcError.message);
+
+      const nextRows = subjects.map((row) => {
+        const nextType = isLabSubject(row) ? "lab" : row.subject_type ?? "theory";
+        const nextCredit =
+          nextType === "lab"
+            ? STANDARD_LAB_CREDITS
+            : nextType === "theory"
+              ? STANDARD_THEORY_CREDITS
+              : row.credit_hours;
+        return { ...row, subject_type: nextType, credit_hours: nextCredit };
+      });
+
+      setSubjects(nextRows);
+      setSubjectDrafts((current) => {
+        const next = { ...current };
+        nextRows.forEach((row) => {
+          next[row.id] = {
+            ...next[row.id],
+            subject_type: row.subject_type,
+            credit_hours: row.credit_hours == null ? "" : String(row.credit_hours),
+          };
+        });
+        return next;
+      });
+
+      const reclassified = Number(data?.labs_reclassified ?? 0);
+      const updated =
+        Number(data?.lab_credits_updated ?? 0) + Number(data?.theory_credits_updated ?? 0);
+      setMessage(
+        `Standard credits applied. ${reclassified} lab subjects classified and ${updated} credit values updated.`,
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -820,9 +915,23 @@ const ResultConfig = () => {
                   </Button>
                 </div>
 
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-(--muted-foreground)">
+                    Standard bands are O 90-100, A+ 80-89.99, A 70-79.99, B+ 60-69.99, B
+                    50-59.99, C 40-49.99 and F 0-39.99.
+                  </p>
+                  <Button
+                    variant="subtle"
+                    onClick={restoreStandardBands}
+                    disabled={busy === "bands-restore"}
+                  >
+                    {busy === "bands-restore" ? "Restoring" : "Restore O to F bands"}
+                  </Button>
+                </div>
+
                 {bands.length === 0 ? (
                   <div className="mt-3">
-                    <Empty>No grade bands yet. Add the first band above.</Empty>
+                    <Empty>No grade bands yet. Restore the standard bands or add the first band above.</Empty>
                   </div>
                 ) : (
                   <div className="mt-3 overflow-x-auto rounded-xl border border-(--border-subtle)">
@@ -985,6 +1094,29 @@ const ResultConfig = () => {
             </div>
 
             <div className="mt-4 rounded-xl border border-(--border-subtle) bg-(--surface-secondary)/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-(--foreground)">Standard credits</p>
+                  <p className="mt-1 text-xs text-(--muted-foreground)">
+                    Theory subjects carry 3 credits. Lab subjects carry 2 credits. LS codes and
+                    lab or practical names are treated as labs.
+                  </p>
+                </div>
+                <Button
+                  onClick={applyStandardCredits}
+                  disabled={busy === "standard-credits" || subjectsLoading}
+                  aria-describedby="standard-credits-help"
+                >
+                  {busy === "standard-credits" ? "Applying" : "Apply 3 and 2 credits"}
+                </Button>
+              </div>
+              <p id="standard-credits-help" className="mt-2 text-[11px] text-(--muted-foreground)">
+                This updates the subject catalogue for future compilations. Published results stay
+                as issued.
+              </p>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-(--border-subtle) bg-(--surface-secondary)/60 p-3">
               <div className="flex flex-wrap items-end gap-3">
                 <Field label="Bulk credit hours">
                   <input
@@ -1033,8 +1165,8 @@ const ResultConfig = () => {
                 {subjectsLoading
                   ? "Loading the subject catalogue."
                   : subjectsMissingCredits === 0
-                    ? "Every subject has credit hours."
-                    : `${subjectsMissingCredits} of ${subjects.length} subjects still need credit hours.`}{" "}
+                    ? "Every subject has valid credit hours."
+                    : `${subjectsMissingCredits} of ${subjects.length} subjects still need valid credit hours.`}{" "}
                 Results cannot be approved until every subject on a sheet has credits.
               </p>
             </div>

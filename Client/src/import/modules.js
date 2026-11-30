@@ -833,7 +833,7 @@ const subjectModule = {
       required: true,
       aliases: ["code", "subject code", "paper code"],
       example: "CS201",
-      help: "The code used on marks sheets, for example CS201.",
+      help: "The code used on marks sheets, for example CS201. LS codes are imported as labs with 2 credits.",
     },
     {
       key: "max_marks",
@@ -847,9 +847,15 @@ const subjectModule = {
   exampleRows: [
     ["Data Structures", "CS201", "100"],
     ["Operating Systems", "CS202", "100"],
+    ["Data Structures Lab", "LS201", "100"],
   ],
   async loadContext() {
-    return { subjects: await fetchRows("subjects", "id,name,code,max_marks,class_id,teacher_id") };
+    return {
+      subjects: await fetchRows(
+        "subjects",
+        "id,name,code,max_marks,subject_type,credit_hours,class_id,teacher_id",
+      ),
+    };
   },
   resolveRow(values) {
     const errors = [];
@@ -864,10 +870,17 @@ const subjectModule = {
         roleError(errors, "Maximum marks", "must be a whole number between 1 and 1000.");
       }
     }
+    const labSubject = /^LS/i.test(code) || /\b(laboratory|lab|practical)\b/i.test(name);
     const identity = token("subjects", "code", code)[0];
     const altIdentities = [identity, token("subjects", "name", name)[0]].filter(Boolean);
     return {
-      data: { name, code, max_marks: maxMarks },
+      data: {
+        name,
+        code,
+        max_marks: maxMarks,
+        subject_type: labSubject ? "lab" : "theory",
+        credit_hours: labSubject ? 2 : 3,
+      },
       errors,
       identity,
       altIdentities,
@@ -886,7 +899,13 @@ const subjectModule = {
     if (mode === "update" && existing) {
       const { error } = await supabase
         .from("subjects")
-        .update({ name: data.name, code: data.code, max_marks: data.max_marks })
+        .update({
+          name: data.name,
+          code: data.code,
+          max_marks: data.max_marks,
+          subject_type: data.subject_type,
+          credit_hours: data.credit_hours,
+        })
         .eq("id", existing.id);
       throwDb(error, "A subject with that code already exists.");
       return { status: "updated" };
@@ -895,6 +914,8 @@ const subjectModule = {
       name: data.name,
       code: data.code,
       max_marks: data.max_marks,
+      subject_type: data.subject_type,
+      credit_hours: data.credit_hours,
       class_id: null,
       teacher_id: null,
     });

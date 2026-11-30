@@ -292,6 +292,22 @@ rows, although the scheduler no longer writes invigilators:
   the form gives instant feedback; the trigger remains the final guard on every write.
 - A paper with `allow_overlap` is exempt, matching the existing same-group behaviour.
 
+### Standard grading and credits
+
+| File | Changes |
+|---|---|
+| `202611300001_standard_grading_and_credits.sql` | Seeds the active scheme with O/A+/A/B+/B/C/F bands and pass thresholds, assigns it as the institution default, restores 3 credits for theory and 2 for labs, and adds `apply_standard_subject_credits()` for Exam Cell |
+
+The older grading migration only repaired bands that already existed, so a database
+that never seeded them could not compile results. This migration inserts the
+recognised bands with their original points (10, 9, 8, 7, 6, 5 and 0) and marks
+F as a fail. It leaves other scheme labels alone.
+
+Subjects with an `LS` code or a whole-word lab, laboratory or practical name are
+labs, so `Labour Law` stays theory. The same rule drives the import wizard and
+the Exam Cell button. Published result snapshots are never rewritten; the
+catalogue values only affect compilations made after the change.
+
 ## Known sequencing deferrals
 
 Two legacy constraints are intentionally kept through Phase 2 because current UI code
