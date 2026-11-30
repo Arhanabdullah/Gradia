@@ -1,4 +1,5 @@
 import gradiaLogoMarkup from "../assets/gradia-logo.svg?raw";
+import signatureMark from "../assets/exam-controller-signature.png?inline";
 import { gradeFor, resultCodeLabel } from "./status";
 
 const escapeHtml = (value) =>
@@ -521,7 +522,7 @@ export function printResultDocument({
 
   .attestation {
     margin-top: auto;
-    padding-top: 4mm;
+    padding-top: 2mm;
     display: grid;
     grid-template-columns: 1fr 55mm;
     gap: 10mm;
@@ -531,9 +532,18 @@ export function printResultDocument({
   .attestation-note { font-size: 8.25pt; color: var(--muted); line-height: 1.3; }
   .attestation-note strong { display: block; color: var(--ink); font-size: 8.6pt; margin-bottom: 0.8mm; line-height: 1.15; }
   .signature { text-align: center; }
-  .signature-line { height: 5mm; border-bottom: 0.7pt solid var(--ink); margin-bottom: 1.5mm; }
+  .signature-mark {
+    display: block;
+    width: 36mm;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto 1mm;
+  }
+  .signature-line { border-bottom: 0.7pt solid var(--ink); margin-bottom: 1.5mm; }
   .signature strong { display: block; font-size: 8.6pt; line-height: 1.15; }
   .signature span { display: block; font-size: 8.25pt; color: var(--muted); margin-top: 0.4mm; line-height: 1.15; }
+  .sheet.compact .signature-mark { width: 31mm; }
+  .sheet.dense .signature-mark { width: 27mm; }
 
   .page-foot {
     margin-top: 3mm;
@@ -629,6 +639,7 @@ export function printResultDocument({
           <p>${escapeHtml(footer)}</p>
         </div>
         <div class="signature">
+          <img class="signature-mark" src="${signatureMark}" alt="" />
           <div class="signature-line"></div>
           <strong>${escapeHtml(signatory)}</strong>
           <span>${escapeHtml(institutionName)}</span>
