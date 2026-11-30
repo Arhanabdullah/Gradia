@@ -45,7 +45,31 @@ function templateInstructions(module) {
     rows.push(["Phone number", "Optional for students and teachers only. Leave blank for other roles. Maximum 40 characters."]);
   }
   if (module.id === "marks") {
-    rows.push(["Marks", "Marks must be a number between 0 and the subject maximum marks."]);
+    rows.push(
+      [],
+      ["Marks import rules"],
+      [
+        "Paper",
+        "Use the paper code or name from the subject semester examination: IA1, IA2, ESA, QUIZ, ASSIGNMENT, PROJECT, PRACTICAL_EXAM or VIVA.",
+      ],
+      [
+        "Several papers",
+        "One file can carry several papers. Add one row per student and paper with the same student ID and a different Paper value.",
+      ],
+      [
+        "Marks",
+        "A number between 0 and that paper maximum: 20 for IA1 or IA2, 80 for ESA, 8 for quiz, 6 for assignment or project, and 30, 20 or 50 for practical record, viva and practical exam.",
+      ],
+      [
+        "Default paper",
+        "When a paper is selected on the Marks Entry screen, Paper can be blank. A subject with one paper also uses that paper automatically.",
+      ],
+      [
+        "Direct lab",
+        "A practical subject with every paper switched off takes one direct mark out of 100 and leaves Paper blank.",
+      ],
+      ["Student", "Use the student ID, username, email or full name. Student ID or username is safest."],
+    );
   }
   if (module.id === "classwork") {
     rows.push(

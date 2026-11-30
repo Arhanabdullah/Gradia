@@ -663,7 +663,7 @@ const MarksEntry = () => {
           <ImportButton
             moduleId="marks"
             label="Import marks"
-            defaults={{ class_id: classId, exam_id: examId, subject_id: subjectId }}
+            defaults={{ class_id: classId, exam_id: examId, subject_id: subjectId, component_id: componentId }}
             onComplete={() => setMarksVersion((value) => value + 1)}
           />
         </div>

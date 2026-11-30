@@ -16,6 +16,7 @@ import {
   REGULAR_EXAM_TYPES,
   SEMESTER_EXAM_TYPES,
   isClassworkComponent,
+  isPracticalSubject,
 } from "../lib/exams";
 import {
   asInt,
@@ -2334,11 +2335,26 @@ const semesterScheduleModule = {
 
 const scheduleModules = { schedule_semester: semesterScheduleModule };
 
+// Marks are stored per assessment paper. Codes such as IA1 and names such as
+// "IA 1" or "Practical exam" all resolve to the same component, so a marks file
+// can mix papers without the user remembering the exact label.
+function marksComponentKey(value) {
+  return norm(value).replace(/[^a-z0-9]+/g, "");
+}
+
+function marksComponentsFor(context, examSubjectId) {
+  return (context.assessmentComponents ?? [])
+    .filter((row) => row.exam_subject_id === examSubjectId)
+    .slice()
+    .sort((a, b) => Number(a.display_order ?? 0) - Number(b.display_order ?? 0));
+}
+
 const marksModule = {
   id: "marks",
   title: "Marks",
   templateName: "Marks_Import_Template.xlsx",
-  description: "Import marks for students in your assigned classes and subjects.",
+  description:
+    "Import marks for each paper in the semester assessment structure: IA1, IA2, ESA, quiz, assignment, project and practical papers.",
   identityLabel: "Mark",
   roles: MARKS_ROLES,
   supportsUpdate: true,
@@ -2366,9 +2382,17 @@ const marksModule = {
       key: "subject",
       label: "Subject",
       required: false,
-      aliases: ["subject", "subject code", "subject name", "paper"],
+      aliases: ["subject", "subject code", "subject name"],
       example: "CS201",
       help: "Required when no subject is selected on the Marks Entry screen.",
+    },
+    {
+      key: "paper",
+      label: "Paper",
+      required: false,
+      aliases: ["paper", "paper code", "component", "component code", "component name", "assessment component"],
+      example: "IA1",
+      help: "The assessment paper for this mark: IA1, IA2, ESA, QUIZ, ASSIGNMENT, PROJECT, PRACTICAL_EXAM or VIVA. Required when the subject has more than one paper.",
     },
     {
       key: "student",
@@ -2383,8 +2407,8 @@ const marksModule = {
       label: "Marks obtained",
       required: false,
       aliases: ["marks", "marks obtained", "obtained marks", "score", "mark", "result"],
-      example: "78",
-      help: "A number between 0 and the subject maximum marks. Required for present students; absent, exempt and withheld rows store 0.",
+      example: "16",
+      help: "A number between 0 and the maximum for the chosen paper (20 for IA1 or IA2, 80 for ESA, 8 for quiz, 6 for assignment or project, 30, 20 or 50 for practical record, viva and practical exam, 100 for a direct lab mark). Required for present students; absent, exempt and withheld rows store 0.",
     },
     {
       key: "status",
@@ -2403,8 +2427,10 @@ const marksModule = {
     },
   ],
   exampleRows: [
-    ["CSE Semester 3, Section A", "Midterm 2026", "CS201", "GRD2026001", "78", "present", ""],
-    ["CSE Semester 3, Section A", "Midterm 2026", "CS201", "GRD2026002", "", "absent", "Medical leave"],
+    ["CSE Semester 3, Section A", "Semester Examination 2026-27", "CS201", "IA1", "GRD2026001", "16", "present", ""],
+    ["CSE Semester 3, Section A", "Semester Examination 2026-27", "CS201", "IA1", "GRD2026002", "", "absent", "Medical leave"],
+    ["CSE Semester 3, Section A", "Semester Examination 2026-27", "CS201", "ESA", "GRD2026001", "62", "present", ""],
+    ["CSE Semester 3, Section A", "Semester Examination 2026-27", "CS201", "QUIZ", "GRD2026001", "7", "present", ""],
   ],
   async loadContext() {
     const { data: auth } = await supabase.auth.getUser();
@@ -2412,11 +2438,15 @@ const marksModule = {
       userId: auth?.user?.id ?? null,
       classes: await fetchRows("classes", "id,name,department,course_id,academic_year,semester,section"),
       exams: await fetchRows("exams", "id,name,class_id,academic_year,exam_group_id,status"),
-      subjects: await fetchRows("subjects", "id,name,code,max_marks,class_id"),
+      subjects: await fetchRows("subjects", "id,name,code,max_marks,class_id,subject_type"),
       profiles: await fetchRows("profiles", "id,name,username,email,role,student_id,class_id,is_active"),
       classSubjects: await fetchRows("class_subjects", "id,class_id,subject_id"),
       enrollments: await fetchRows("student_enrollments", "student_id,class_id,status"),
       examSubjects: await fetchRows("exam_subjects", "id,exam_id,subject_id,max_marks,pass_marks"),
+      assessmentComponents: await fetchRows(
+        "assessment_components",
+        "id,exam_subject_id,name,code,max_marks,pass_marks,is_conducted,display_order",
+      ),
       submissions: await fetchRows("exam_submissions", "id,exam_id,subject_id,status"),
     };
   },
@@ -2487,7 +2517,87 @@ const marksModule = {
     if (exam && subject && !examSubject) {
       roleError(errors, "Subject", "is not part of this examination. Schedule the subject first.");
     }
-    const maxMarks = examSubject?.max_marks != null ? Number(examSubject.max_marks) : Number(subject?.max_marks ?? 100);
+
+    // Marks belong to one paper. The paper must be a component of this
+    // examination subject, so IA1, ESA, quiz, assignment and project rows can
+    // arrive in one file without ever writing a subject-wide mark.
+    const examComponents = examSubject ? marksComponentsFor(context, examSubject.id) : [];
+    const conductedComponents = examComponents.filter((row) => row.is_conducted !== false);
+    let component = null;
+    if (examSubject) {
+      const paperText = text(values.paper);
+      if (paperText) {
+        const key = marksComponentKey(paperText);
+        const matches = examComponents.filter((row) =>
+          [row.code, row.name].some((value) => marksComponentKey(value) === key),
+        );
+        if (matches.length === 1) {
+          component = matches[0];
+          if (component.is_conducted === false) {
+            roleError(
+              errors,
+              "Paper",
+              `${componentLabel(component)} is switched off for this semester.`,
+            );
+            component = null;
+          }
+        } else if (matches.length > 1) {
+          roleError(errors, "Paper", "matches more than one paper. Use the paper code.");
+        } else {
+          const available = [
+            ...new Set(conductedComponents.map((row) => row.code || row.name).filter(Boolean)),
+          ];
+          roleError(
+            errors,
+            "Paper",
+            available.length
+              ? `was not found. Use one of ${available.join(", ")}.`
+              : "was not found. This subject has no papers switched on.",
+          );
+        }
+      } else if (defaults.component_id) {
+        component =
+          examComponents.find((row) => row.id === defaults.component_id) ?? null;
+        if (!component) {
+          roleError(
+            errors,
+            "Paper",
+            "selected on the Marks Entry screen is not part of this examination.",
+          );
+        } else if (component.is_conducted === false) {
+          roleError(
+            errors,
+            "Paper",
+            `${componentLabel(component)} is switched off for this semester.`,
+          );
+          component = null;
+        }
+      } else if (conductedComponents.length === 1) {
+        component = conductedComponents[0];
+      } else if (conductedComponents.length > 1) {
+        const available = [
+          ...new Set(conductedComponents.map((row) => row.code || row.name).filter(Boolean)),
+        ];
+        roleError(errors, "Paper", `is required. Use one of ${available.join(", ")}.`);
+      } else if (examComponents.length > 0 && !isPracticalSubject(subject)) {
+        roleError(
+          errors,
+          "Paper",
+          "is required, but this subject has no papers switched on. Switch on a paper in Assessment Setup.",
+        );
+      }
+      // A practical subject with every paper switched off is a direct-mark
+      // lab: its one mark uses no component id. An examination subject
+      // without any assessment structure (a legacy internal examination)
+      // also keeps the subject-wide mark with no component id.
+    }
+
+    const maxMarks =
+      component?.max_marks != null
+        ? Number(component.max_marks)
+        : examSubject?.max_marks != null
+          ? Number(examSubject.max_marks)
+          : Number(subject?.max_marks ?? 100);
 
     const submission =
       exam && subject
@@ -2561,12 +2671,15 @@ const marksModule = {
 
     const remarks = optionalText(values.remarks);
     const identity =
-      exam && subject && student ? token("marks", exam.id, subject.id, student.id)[0] : null;
+      exam && subject && student
+        ? token("marks", exam.id, subject.id, student.id, component?.id ?? "direct")[0]
+        : null;
     return {
       data: {
         exam_id: exam?.id ?? null,
         subject_id: subject?.id ?? null,
         student_id: student?.id ?? null,
+        assessment_component_id: component?.id ?? null,
         marks_obtained: Number.isNaN(marksValue) ? null : marksValue,
         status: effectiveStatus,
         remarks,
@@ -2575,7 +2688,10 @@ const marksModule = {
       errors,
       identity,
       altIdentities: identity ? [identity] : [],
-      label: student && subject ? `${student.name}, ${subject.code}` : studentValue,
+      label:
+        student && subject
+          ? `${student.name}, ${subject.code}${component ? `, ${component.code || component.name}` : ""}`
+          : studentValue,
     };
   },
   async findExisting(records) {
@@ -2591,12 +2707,24 @@ const marksModule = {
     for (const pair of pairs.values()) {
       const { data, error } = await supabase
         .from("marks")
-        .select("id,exam_id,subject_id,student_id,marks_obtained,status,remarks")
+        .select(
+          "id,exam_id,subject_id,student_id,assessment_component_id,marks_obtained,status,remarks",
+        )
         .eq("exam_id", pair.exam_id)
         .eq("subject_id", pair.subject_id);
       if (error) throw new Error(`Could not check existing marks: ${error.message}`);
       for (const row of data ?? []) {
-        addExisting(map, token("marks", row.exam_id, row.subject_id, row.student_id)[0], row);
+        addExisting(
+          map,
+          token(
+            "marks",
+            row.exam_id,
+            row.subject_id,
+            row.student_id,
+            row.assessment_component_id ?? "direct",
+          )[0],
+          row,
+        );
       }
     }
     return map;
@@ -2605,15 +2733,19 @@ const marksModule = {
     if (!data.exam_id || !data.subject_id || !data.student_id) {
       throw new Error("Exam, subject or student was not found. Refresh the reference data and try again.");
     }
+    const duplicateMessage =
+      "A mark for this student already exists for this exam, subject and paper.";
     if (mode === "update" || existing) {
       const { error } = await supabase
         .from("marks")
-        .upsert(data, { onConflict: "exam_id,subject_id,student_id" });
-      throwDb(error, "A mark for this student already exists for this exam and subject.");
+        .upsert(data, {
+          onConflict: "exam_id,subject_id,student_id,assessment_component_id",
+        });
+      throwDb(error, duplicateMessage);
       return { status: existing ? "updated" : "created" };
     }
     const { error } = await supabase.from("marks").insert(data);
-    throwDb(error, "A mark for this student already exists for this exam and subject.");
+    throwDb(error, duplicateMessage);
     return { status: "created" };
   },
 };
