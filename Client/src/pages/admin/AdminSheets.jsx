@@ -6,6 +6,24 @@ import { statusLabel } from "../../lib/status";
 import { resolvedResultKind, resultKindLabel } from "../../lib/exams";
 import DashboardHeader from "../../components/dashboard/DashboardHeader";
 
+// Supabase caps a single select at 1,000 rows. A semester can easily have
+// more marks than that, so every query on this page is paged to completion.
+const PAGE_SIZE = 1000;
+
+const markSlotKey = (examId, subjectId, studentId, componentId) =>
+  `${examId}:${subjectId}:${studentId}:${componentId ?? "direct"}`;
+
+async function fetchAllRows(builder) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await builder.range(from, from + PAGE_SIZE - 1);
+    if (error) return { data: null, error };
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return { data: rows, error: null };
+}
+
 const AdminSheets = () => {
   const [exams, setExams] = useState([]);
   const [sheets, setSheets] = useState([]);
@@ -18,29 +36,43 @@ const AdminSheets = () => {
   const load = async () => {
     const [examsRes, sheetsRes, subjectsRes, marksRes, studentsRes, enrollmentsRes, submissionsRes, componentsRes] =
       await Promise.all([
-        supabase
-          .from("exams")
-          .select("id, name, academic_year, class_id, exam_type, result_kind, classes ( name )")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("result_sheets")
-          .select("id, status, result_kind, exam_id, updated_at, exams ( name, academic_year ), classes ( name )")
-          .order("updated_at", { ascending: false }),
-        supabase
-          .from("exam_subjects")
-          .select("id, exam_id, subject_id, subjects ( code, name )"),
-        supabase.from("marks").select("exam_id, subject_id, student_id, assessment_component_id"),
-        supabase.from("profiles").select("id, class_id").eq("role", "student").eq("is_active", true),
-        supabase
-          .from("student_enrollments")
-          .select("student_id, class_id")
-          .eq("status", "active"),
-        supabase
-          .from("exam_submissions")
-          .select("id, exam_id, subject_id, status, reviewed_at, review_remarks"),
-        supabase
-          .from("assessment_components")
-          .select("id, exam_subject_id, is_optional, is_conducted"),
+        fetchAllRows(
+          supabase
+            .from("exams")
+            .select("id, name, academic_year, class_id, exam_type, result_kind, classes ( name )")
+            .order("created_at", { ascending: false }),
+        ),
+        fetchAllRows(
+          supabase
+            .from("result_sheets")
+            .select("id, status, result_kind, exam_id, updated_at, exams ( name, academic_year ), classes ( name )")
+            .order("updated_at", { ascending: false }),
+        ),
+        fetchAllRows(
+          supabase.from("exam_subjects").select("id, exam_id, subject_id, subjects ( code, name )"),
+        ),
+        fetchAllRows(
+          supabase.from("marks").select("exam_id, subject_id, student_id, assessment_component_id"),
+        ),
+        fetchAllRows(
+          supabase.from("profiles").select("id, name, class_id").eq("role", "student").eq("is_active", true),
+        ),
+        fetchAllRows(
+          supabase
+            .from("student_enrollments")
+            .select("student_id, class_id")
+            .eq("status", "active"),
+        ),
+        fetchAllRows(
+          supabase
+            .from("exam_submissions")
+            .select("id, exam_id, subject_id, status, reviewed_at, review_remarks"),
+        ),
+        fetchAllRows(
+          supabase
+            .from("assessment_components")
+            .select("id, exam_subject_id, is_optional, is_conducted"),
+        ),
       ]);
 
     const failure =
@@ -69,6 +101,17 @@ const AdminSheets = () => {
 
     setExams(examRows);
     setSheets(sheetRows);
+
+    const nameById = new Map(activeStudents.map((student) => [student.id, student.name ?? student.id]));
+    const componentById = new Map(componentRows.map((row) => [row.id, row]));
+    const markSlots = new Set();
+    const markedStudents = new Set();
+    markRows.forEach((mark) => {
+      markSlots.add(
+        markSlotKey(mark.exam_id, mark.subject_id, mark.student_id, mark.assessment_component_id),
+      );
+      markedStudents.add(`${mark.exam_id}:${mark.subject_id}:${mark.student_id}`);
+    });
 
     // Marks entry treats an active enrollment and the profile class as one
     // roster, so the compile readiness count must use the same union.
@@ -170,6 +213,48 @@ const AdminSheets = () => {
       else bucket.missing += 1;
     });
 
+    // Show the exact student and paper slots still to mark, so a count that
+    // is short can be resolved without opening every subject in Marks Entry.
+    const missingByExam = {};
+    examRows.forEach((exam) => {
+      const roster = [...(activeSets[exam.class_id] ?? [])];
+      const gaps = [];
+      subjectRows
+        .filter((subject) => subject.exam_id === exam.id)
+        .forEach((subject) => {
+          const info = subjectInfo[subjectKey(exam.id, subject.subject_id)];
+          if (!info) return;
+          const label = subject.subjects?.code ?? "subject";
+          if (info.hasRequired) {
+            info.requiredIds.forEach((componentId) => {
+              const missing = roster.filter(
+                (studentId) =>
+                  !markSlots.has(markSlotKey(exam.id, subject.subject_id, studentId, componentId)),
+              );
+              if (missing.length === 0) return;
+              const component = componentById.get(componentId);
+              gaps.push({
+                subject: label,
+                paper: component?.code || component?.name || "Paper",
+                students: missing.map((id) => nameById.get(id) ?? id),
+              });
+            });
+          } else {
+            const missing = roster.filter(
+              (studentId) => !markedStudents.has(`${exam.id}:${subject.subject_id}:${studentId}`),
+            );
+            if (missing.length > 0) {
+              gaps.push({
+                subject: label,
+                paper: "Mark",
+                students: missing.map((id) => nameById.get(id) ?? id),
+              });
+            }
+          }
+        });
+      missingByExam[exam.id] = gaps;
+    });
+
     const map = {};
     examRows.forEach((exam) => {
       const subjectCount = subjectsByExam[exam.id] ?? 0;
@@ -204,6 +289,7 @@ const AdminSheets = () => {
         submissionsOutstanding,
         resultKind,
         missingStructure,
+        missingGaps: missingByExam[exam.id] ?? [],
       };
     });
     setExpected(map);
@@ -326,6 +412,22 @@ const AdminSheets = () => {
                       ) : null}
                     </p>
                     <p className="mt-1 text-xs text-(--muted-foreground)">{statusLine}</p>
+                    {!hasSheet && info.missingGaps?.length > 0 ? (
+                      <details className="mt-2 text-xs text-(--muted-foreground)">
+                        <summary className="w-fit cursor-pointer">
+                          {info.missingGaps.length} paper slot
+                          {info.missingGaps.length === 1 ? "" : "s"} still need marks
+                        </summary>
+                        <ul className="mt-2 space-y-1">
+                          {info.missingGaps.map((gap) => (
+                            <li key={`${gap.subject}:${gap.paper}`}>
+                              {gap.subject} {gap.paper}, {gap.students.length} student
+                              {gap.students.length === 1 ? "" : "s"}: {gap.students.join(", ")}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
                   </div>
                   <Button disabled={busyId === exam.id || hasSheet || !ready} onClick={() => compile(exam)}>
                     {hasSheet ? "Sheet exists" : busyId === exam.id ? "Compiling" : "Compile sheet"}
