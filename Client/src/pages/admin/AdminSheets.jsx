@@ -40,7 +40,7 @@ const AdminSheets = () => {
           .select("id, exam_id, subject_id, status, reviewed_at, review_remarks"),
         supabase
           .from("assessment_components")
-          .select("id, exam_subject_id, is_optional"),
+          .select("id, exam_subject_id, is_optional, is_conducted"),
       ]);
 
     const failure =
@@ -94,8 +94,11 @@ const AdminSheets = () => {
     });
 
     // A subject with assessment components needs one mark per active student
-    // for each non-optional component. Subjects without configured components
-    // keep the legacy rule of one mark per student.
+    // for each non-optional component that is switched on this semester.
+    // Switched-off papers are not marked and must not block compilation, the
+    // same rule Marks Entry and assert_result_sheet_ready use. Subjects with
+    // no conducted paper keep the legacy one-mark-per-student rule, which
+    // covers a direct-mark lab.
     const componentsByExamSubject = {};
     const componentCountByExamSubject = {};
     componentRows.forEach((row) => {
@@ -105,7 +108,7 @@ const AdminSheets = () => {
         componentsByExamSubject[row.exam_subject_id] = { required: 0, requiredIds: new Set() };
       }
       const bucket = componentsByExamSubject[row.exam_subject_id];
-      if (!row.is_optional) {
+      if (row.is_conducted !== false && !row.is_optional) {
         bucket.required += 1;
         bucket.requiredIds.add(row.id);
       }
